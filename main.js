@@ -1,60 +1,190 @@
-const calc_screen = document.querySelector(".screen");
-const calc_numbers = document.querySelectorAll(".numbers button");
-const calc_oprators = document.querySelectorAll(".oprators button");
+const screenEl = document.querySelector(".screen");
+const expressionEl = document.querySelector(".expression");
+const keypadEl = document.querySelector(".keypad");
 
-calc_numbers.forEach(function (number) {
-  number.onclick = function () {
-    if (
-      calc_screen.innerHTML == "0"
-      || calc_screen.innerHTML == "Infinity"
-      || calc_screen.innerHTML == "NaN"
-      || calc_screen.innerHTML == "Error"
-    ) {
-      calc_screen.innerHTML = `${number.innerHTML}`;
+const OPERATORS = ["+", "-", "×", "/", "%"];
+let currentInput = "0";
+let lastExpression = "";
+let justEvaluated = false;
+
+function updateDisplay() {
+  screenEl.textContent = currentInput;
+  expressionEl.textContent = lastExpression;
+  screenEl.scrollLeft = screenEl.scrollWidth;
+}
+
+function getLastNumberSegment(expr) {
+  const parts = expr.split(/[+\-×/%]/);
+  return parts[parts.length - 1];
+}
+
+function appendValue(value) {
+  if (currentInput === "Error") {
+    currentInput = "0";
+    lastExpression = "";
+  }
+
+  if (OPERATORS.includes(value)) {
+    justEvaluated = false;
+    const lastChar = currentInput.slice(-1);
+    if (OPERATORS.includes(lastChar)) {
+      currentInput = currentInput.slice(0, -1) + value;
     } else {
-      calc_screen.innerHTML = `${calc_screen.innerHTML}${number.innerHTML}`;
+      currentInput += value;
     }
-  };
+    updateDisplay();
+    return;
+  }
+
+  if (value === ".") {
+    if (justEvaluated) {
+      currentInput = "0.";
+      justEvaluated = false;
+      updateDisplay();
+      return;
+    }
+    const lastSegment = getLastNumberSegment(currentInput);
+    if (lastSegment.includes(".")) return;
+    if (OPERATORS.includes(currentInput.slice(-1))) {
+      currentInput += "0.";
+    } else {
+      currentInput += ".";
+    }
+    updateDisplay();
+    return;
+  }
+
+  // Digit 0-9
+  if (justEvaluated || currentInput === "0") {
+    currentInput = value;
+    justEvaluated = false;
+  } else {
+    currentInput += value;
+  }
+  updateDisplay();
+}
+
+function clearAll() {
+  currentInput = "0";
+  lastExpression = "";
+  justEvaluated = false;
+  updateDisplay();
+}
+
+function backspace() {
+  if (currentInput === "Error" || justEvaluated) {
+    clearAll();
+    return;
+  }
+  currentInput = currentInput.length > 1 ? currentInput.slice(0, -1) : "0";
+  updateDisplay();
+}
+
+/**
+ * Safely evaluates a math expression without eval/Function.
+ * Supports +, -, *, /, % and decimal numbers.
+ */
+function evaluateExpression(expr) {
+  const normalized = expr.replace(/×/g, "*");
+  const tokens = normalized.match(/(\d+\.?\d*|\.\d+|[+\-*/%])/g);
+  if (!tokens || tokens.join("") !== normalized) {
+    throw new Error("Invalid expression");
+  }
+
+  let pos = 0;
+
+  function parseExpression() {
+    let left = parseTerm();
+    while (pos < tokens.length && (tokens[pos] === "+" || tokens[pos] === "-")) {
+      const op = tokens[pos++];
+      const right = parseTerm();
+      left = op === "+" ? left + right : left - right;
+    }
+    return left;
+  }
+
+  function parseTerm() {
+    let left = parseFactor();
+    while (
+      pos < tokens.length &&
+      (tokens[pos] === "*" || tokens[pos] === "/" || tokens[pos] === "%")
+    ) {
+      const op = tokens[pos++];
+      const right = parseFactor();
+      if (op === "*") left *= right;
+      else if (op === "/") left /= right;
+      else left %= right;
+    }
+    return left;
+  }
+
+  function parseFactor() {
+    if (tokens[pos] === "-") {
+      pos++;
+      return -parseFactor();
+    }
+    if (tokens[pos] === "+") {
+      pos++;
+      return parseFactor();
+    }
+    const num = Number(tokens[pos++]);
+    if (Number.isNaN(num)) {
+      throw new Error("Invalid number");
+    }
+    return num;
+  }
+
+  const result = parseExpression();
+  if (pos !== tokens.length || !Number.isFinite(result)) {
+    throw new Error("Math error");
+  }
+
+  // Round to avoid floating-point artifacts like 0.1 + 0.2 = 0.30000000000000004
+  return Number(result.toPrecision(12));
+}
+
+function calculate() {
+  if (currentInput === "Error") return;
+  try {
+    const result = evaluateExpression(currentInput);
+    lastExpression = `${currentInput} =`;
+    currentInput = String(result);
+    justEvaluated = true;
+  } catch {
+    lastExpression = currentInput;
+    currentInput = "Error";
+    justEvaluated = false;
+  }
+  updateDisplay();
+}
+
+keypadEl.addEventListener("click", (event) => {
+  const btn = event.target.closest("button");
+  if (!btn) return;
+
+  const { action, value } = btn.dataset;
+  if (action === "clear") clearAll();
+  else if (action === "back") backspace();
+  else if (action === "equal") calculate();
+  else if (value !== undefined) appendValue(value);
 });
 
-calc_oprators.forEach(function (oprate) {
-  oprate.onclick = function () {
-    let clicked_oprate = oprate.innerHTML;
-    if (clicked_oprate == "c") {
-      calc_screen.innerHTML = 0;
-    }
-
-    if (oprate.classList.contains("back")) {
-      calc_screen.innerHTML.length > 1
-      && !["Infinity", "NaN", "Error"].includes(calc_screen.innerHTML)
-        ? (calc_screen.innerHTML = calc_screen.innerHTML.slice(0, -1))
-        : (calc_screen.innerHTML = 0);
-    }
-
-    if (["+", "/", "-", "×"].includes(clicked_oprate)) {
-      let last_carracter = calc_screen.innerHTML.slice(-1);
-      if (["+", "/", "-", "×"].includes(last_carracter)) {
-        calc_screen.innerHTML =
-          calc_screen.innerHTML.slice(0, -1) + oprate.innerHTML;
-      } else {
-        calc_screen.innerHTML = calc_screen.innerHTML + oprate.innerHTML;
-      }
-    }
-
-    if (clicked_oprate == "=") {
-      try {
-        let formating = calc_screen.innerHTML.replace(/×/g, "*");
-        let the_resulte = new Function(`return ${formating}`)();
-
-        the_resulte != "Infinity"
-        && the_resulte != "NaN"
-        && the_resulte != undefined
-          ? (calc_screen.innerHTML = `${the_resulte}`)
-          : (calc_screen.innerHTML = "Error");
-      } catch (error) {
-        calc_screen.innerHTML = "Error";
-      }
-    }
-  };
+document.addEventListener("keydown", (event) => {
+  const { key } = event;
+  if (/^[0-9]$/.test(key) || key === ".") {
+    appendValue(key);
+  } else if (key === "+" || key === "-" || key === "/" || key === "%") {
+    appendValue(key);
+  } else if (key === "*") {
+    appendValue("×");
+  } else if (key === "Enter" || key === "=") {
+    event.preventDefault();
+    calculate();
+  } else if (key === "Backspace") {
+    backspace();
+  } else if (key === "Escape" || key.toLowerCase() === "c") {
+    clearAll();
+  }
 });
-// console.log(calc_oprators)
+
+updateDisplay();
